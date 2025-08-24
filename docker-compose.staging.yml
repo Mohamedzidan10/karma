@@ -1,0 +1,143 @@
+version: '3.8'
+
+services:
+  # قاعدة البيانات SQL Server للبيئة التجريبية
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: karam-sqlserver-staging
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=${STAGING_DB_PASSWORD:-StagingDB2024!@#$}
+      - MSSQL_PID=Developer
+    ports:
+      - "1434:1433"
+    volumes:
+      - sqlserver_staging_data:/var/opt/mssql
+    networks:
+      - karam-staging-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P ${STAGING_DB_PASSWORD:-StagingDB2024!@#$} -Q 'SELECT 1'"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # API Backend للبيئة التجريبية
+  karam-api:
+    build:
+      context: .
+      dockerfile: Karam.API/Dockerfile
+      args:
+        - ASPNETCORE_ENVIRONMENT=Staging
+    container_name: karam-api-staging
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Staging
+      - DB_SERVER=sqlserver
+      - DB_NAME=KaramDB_Staging
+      - DB_USER=sa
+      - DB_PASSWORD=${STAGING_DB_PASSWORD:-StagingDB2024!@#$}
+      - JWT_SECRET_KEY=${STAGING_JWT_SECRET:-StagingSecretKey2024!@#$%^&*()}
+      - JWT_ISSUER=https://staging.karam-api.com
+      - JWT_AUDIENCE=https://staging.karam-api.com
+      - FRONTEND_URL=http://localhost:3001
+      - LOG_LEVEL=Information
+    ports:
+      - "5001:80"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    networks:
+      - karam-staging-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    volumes:
+      - api_staging_logs:/app/logs
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.karam-api-staging.rule=Host(`staging-api.karam.com`)"
+
+  # Frontend للبيئة التجريبية
+  karam-frontend:
+    build:
+      context: ./karam-frontend
+      dockerfile: Dockerfile
+      args:
+        - NODE_ENV=staging
+    container_name: karam-frontend-staging
+    environment:
+      - VITE_API_BASE_URL=http://localhost:5001/api
+      - VITE_ENVIRONMENT=staging
+    ports:
+      - "3001:80"
+    depends_on:
+      - karam-api
+    networks:
+      - karam-staging-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.karam-frontend-staging.rule=Host(`staging.karam.com`)"
+
+  # Redis للبيئة التجريبية (للتخزين المؤقت)
+  redis:
+    image: redis:7-alpine
+    container_name: karam-redis-staging
+    ports:
+      - "6379:6379"
+    networks:
+      - karam-staging-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    volumes:
+      - redis_staging_data:/data
+
+  # Traefik للتحميل المتوازن (اختياري)
+  traefik:
+    image: traefik:v2.10
+    container_name: karam-traefik-staging
+    command:
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+    ports:
+      - "8080:8080"  # Traefik dashboard
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - karam-staging-network
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.traefik.rule=Host(`traefik-staging.karam.com`)"
+      - "traefik.http.routers.traefik.service=api@internal"
+
+volumes:
+  sqlserver_staging_data:
+    driver: local
+  api_staging_logs:
+    driver: local
+  redis_staging_data:
+    driver: local
+
+networks:
+  karam-staging-network:
+    driver: bridge
+    labels:
+      - "environment=staging" 

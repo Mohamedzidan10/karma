@@ -1,0 +1,26 @@
+{
+  "name": "karam-api",
+  "version": "1.0.0",
+  "description": "Karam ERP System",
+  "scripts": {
+    "dev:api": "cd Karam.API && dotnet run",
+    "dev:force": "cd karam-frontend && npx vite --force",
+    "dev": "cd karam-frontend && npm run dev",
+    "dev:all": "concurrently \"npm run dev:api\" \"npm run dev\"",
+    "start": "concurrently \"npm run dev:api\" \"npm run dev\"",
+    "build": "cd karam-frontend && npm run build",
+    "test": "cd Karam.Tests && dotnet test"
+  },
+  "keywords": [
+    "ERP"
+  ],
+  "dependencies": {
+    "@tailwindcss/postcss": "^4.1.11",
+    "@tanstack/react-query": "^5.81.5",
+    "@tanstack/react-query-devtools": "^5.81.5",
+    "log-to-file": "^3.0.3"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

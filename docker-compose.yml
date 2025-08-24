@@ -1,0 +1,80 @@
+version: '3.8'
+
+services:
+  # قاعدة البيانات SQL Server
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: karam-sqlserver
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=KaramDB2024!@#$
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+    networks:
+      - karam-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P KaramDB2024!@#$ -Q 'SELECT 1'"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # API Backend
+  karam-api:
+    build:
+      context: .
+      dockerfile: Karam.API/Dockerfile
+    container_name: karam-api
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - DB_SERVER=sqlserver
+      - DB_NAME=KaramDB
+      - DB_USER=sa
+      - DB_PASSWORD=KaramDB2024!@#$
+      - JWT_SECRET_KEY=SuperSecretKeyForKaramProduction2024!@#$%^&*()
+      - JWT_ISSUER=https://karam-api.com
+      - JWT_AUDIENCE=https://karam-api.com
+      - FRONTEND_URL=http://localhost:3000
+    ports:
+      - "5000:80"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    networks:
+      - karam-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    volumes:
+      - api_logs:/app/logs
+
+  # Frontend (React)
+  karam-frontend:
+    build:
+      context: ./karam-frontend
+      dockerfile: Dockerfile
+    container_name: karam-frontend
+    environment:
+      - VITE_API_BASE_URL=http://localhost:5000/api
+    ports:
+      - "3000:80"
+    depends_on:
+      - karam-api
+    networks:
+      - karam-network
+    restart: unless-stopped
+
+volumes:
+  sqlserver_data:
+    driver: local
+  api_logs:
+    driver: local
+
+networks:
+  karam-network:
+    driver: bridge 
